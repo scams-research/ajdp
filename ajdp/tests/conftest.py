@@ -9,7 +9,7 @@ Global pytest fixtures
 
 import pytest
 
-from adjp.data.files import MDANALYSIS_LOGO
+from ajdp.data.files import MDANALYSIS_LOGO
 
 
 @pytest.fixture

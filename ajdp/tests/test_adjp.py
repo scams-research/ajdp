@@ -5,8 +5,8 @@ Unit and regression test for the adjp package.
 # Import package, test suite, and other packages as needed
 import sys
 import pytest
-import adjp
-from adjp.example_api import example_function
+import ajdp
+from ajdp.example_api import example_function
 
 
 def test_adjp_imported():

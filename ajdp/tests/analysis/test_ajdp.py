@@ -1,8 +1,8 @@
 import pytest
 from numpy.testing import assert_allclose
 
-from adjp.analysis.ajdp import Ajdp
-from adjp.tests.utils import make_Universe
+from ajdp.analysis.ajdp import Ajdp
+from ajdp.tests.utils import make_Universe
 
 
 class TestAjdp:
