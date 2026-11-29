@@ -19,6 +19,22 @@ class Ajdp(AnalysisBase):
     """Ajdp class.
 
     This class is used to perform analysis on a trajectory.
+    Ajdp stands for the angular jump detection protocol, the protocol works on a time series of fixed bodied vectors.
+    The times series is first filted using a low-pass digitial butterworth filter and then smoothed using a rolling mean.
+    Then using a finite differentiation method the time evolution of the dervitive of the vector is found.
+    The cross product of the derivetive and the vector is taken and the vector noraml is found.
+    The dot product of the normal and normal of the next time step is found and dived by the magnitude of vector normal and the magnitude of the noraml of the the nextime step, this is represeentitive of the cosine of the angle between adjecent vector normals in the timeseries.
+    The cosine of the angle is the taken from 1 this produces the time signals where the the plane of rotation of the vector of intrest changes, this is what an anular swing is defines as.
+    The adjacent signal are taken to be the start and end point of the angular swing and the swing th swings are then cointed the duration and magnitude are also counted.
+    This data is taken for each individual moleule and then aggragated.
+
+    It collects the time evolution of a fixed body vector.
+    These fixed bodied vectors are defined by finding the displacment vector between to atoms with in a residual
+    or by finding the vector noramal of two displacement vector that share a common point (norm_vector_mode).
+    For the standard displacment vetor between two atoms the vector goes from the positon of 'atom1' to that of 'atom2'.
+    For vectot normal of 2 diplacment vectors that share a common point three atom type arguments are required ('atom1','atom2' and 'atom3').
+    The function finds the displacement vector from 'atom1' to 'atom2' and from 'atom1' to 'atom3', so these two vector share an origin and therfore difine a plane.
+    The cross product of these to vector is then taken and the vector noramal to the plane defined by the two vectors is found. 
 
     Parameters
     ----------
@@ -69,14 +85,6 @@ class Ajdp(AnalysisBase):
             raise ValueError('norm_vector_mode=True so atom 3 is required.')
         if atom3 is not None and not norm_vector_mode : 
             raise ValueError('atom3 was given but norm_vector_mode=False, so set it to True')
-
-        self.u = universe_or_atomgroup.universe
-        self.molecules = self.select_atoms(select)
-        self.residues = self.molecules.residues
-        self.group1 = self.molecules.selected(atom1)
-        self.group2 = self.molecules.selected(atom2)
-        self.group3 = self.molecules.selected(atom2)
-        self.norm_vector_mode = norm_vector_mode
     
         # the below line must be kept to initialize the AnalysisBase class!
         super().__init__(universe_or_atomgroup.trajectory, **kwargs)
@@ -88,6 +96,13 @@ class Ajdp(AnalysisBase):
 
         self.universe = universe_or_atomgroup.universe
         self.atomgroup = universe_or_atomgroup.select_atoms(select)
+        self.residues = self.atomgroup.residues
+
+        self.group1 = self.atomgroup.selected(atom1)
+        self.group2 = self.atomgroup.selected(atom2)
+        self.group3 = self.atomgroup.selected(atom3)
+
+        self.norm_vector_mode = norm_vector_mode
 
     def _prepare(self):
         """Set things up before the analysis loop begins"""
@@ -112,8 +127,11 @@ class Ajdp(AnalysisBase):
         if not self.norm_vector_mode : # When the norm vector mode is fales
             self.vector = self.group2.postions - self.group1.postions # The vector that is analysed is the vector form atom 1 to atom 2
             self.results.vectors.append(self.vector)
-
-
+        if self.norm_vector_mode:
+            self.vector1 = self.group2 - self.group1
+            self.vector2 = self.group3 - self.group1
+            self.vector_norm = np.cross(self.vector1, self.vector2)
+            self.results.vectors.append(self.norm_vector)
         # You can access the frame number using self._frame_index 
 
     def _conclude(self):
