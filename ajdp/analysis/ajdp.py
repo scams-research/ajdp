@@ -10,6 +10,9 @@ from typing import Union, TYPE_CHECKING, Optional
 from MDAanlysis.transformations import unwrap, NoJump
 from MDAnalysis.analysis.base import AnalysisBase
 import numpy as np
+import scipy.signal as signal
+from derivative import dxdt
+from scipy.ndimage import uniform_filter1d
 
 if TYPE_CHECKING:
     from MDAnalysis.core.universe import Universe, AtomGroup
@@ -76,6 +79,9 @@ class Ajdp(AnalysisBase):
         universe_or_atomgroup: Union["Universe", "AtomGroup"],
         atom1 : str,
         atom2 : str,
+        cut_off_freq = int,
+        window_size = int,
+        dt = int,
         select: str = "all",
         atom3 : Optional[str] = None,
         norm_vector_mode : bool = False,
@@ -103,6 +109,10 @@ class Ajdp(AnalysisBase):
         self.group3 = self.atomgroup.selected(atom3)
 
         self.norm_vector_mode = norm_vector_mode
+
+        self.cut_off_freq = cut_off_freq
+        self.window_size = window_size
+        self.dt = dt
 
     def _prepare(self):
         """Set things up before the analysis loop begins"""
@@ -133,6 +143,66 @@ class Ajdp(AnalysisBase):
             self.vector_norm = np.cross(self.vector1, self.vector2)
             self.results.vectors.append(self.norm_vector)
         # You can access the frame number using self._frame_index 
+    
+    def filter_vector_timeseries(self, vector_timeseries):
+        '''
+        filters the time evolution with a low pass digital butter-worth filter.
+        The futhers filters with a rolling rolling mean using the nearest point.
+
+        Paramters : 
+        vector time evolution -
+        cutt off frequencey - this is the point at which the gain drops to 1/sqrt(2) that of the passband.
+        dt - time step of the digital system 
+        window_size - the number of frames used for the rolling mean pass.
+
+        Output : 
+        V_filt - returns the time evolution of the filted vector 
+        '''
+        b, a = signal.butter(2, self.cut_off_freq, btype='low', analog=False, fs=1/self.dt)
+        v_filt = signal.filtfilt(b, a, vector_timeseries)
+        v_filt = uniform_filter1d(v_filt, size=self.window_size, mode='nearest')
+        self.v_filt
+
+    def gen_q(self, vector_timeseries, timeseries):
+        '''
+        Gives time evolution of cosine the angle bettwen the vector and its vector noraml of the filted vector tiem seires.
+
+        Paramters :
+        ector_time_evolution - The time evolution of vector.
+
+        Outputs :
+        q - returns the time evolution of the cosine angle between the vector and its vector noraml.   
+        '''
+
+        v_filt = self.v_filt
+        dv_dt = dxdt(vector_timeseries, timeseries, kind='finite_difference', k=1)
+
+        n = np.cross(v_filt,  dv_dt, axis=1)
+
+        q = []
+        for t in range(len(n)):
+            if t == len(n)-1:
+                q.append(np.nan)
+                break
+            nn = np.dot(n[t], n[t+1])
+            n1 = np.linalg.norm(n[t])
+            n2 = np.linalg.norm(n[t+1])
+            denom = n1 * n2
+            fraction = nn / denom
+            q_t = 1 - fraction
+            q.append(q_t)
+        self.q
+
+    def gather_swing_data(self):
+        pk, _ = signal.find_peaks(self.q)        # start/end points
+        swings = []
+        for i0, i1 in zip(pk[:-1], pk[1:]):
+            cosang = np.dot(self.v_filt[i0], self.v_filt[i1]) / (np.linalg.norm(self.v_filt[i0]) * np.linalg.norm(self.v_filt[i1]))
+            swings.append(dict(
+                t_start  = i0 * self.dt,                      # fs
+                duration = (i1 - i0) * self.dt,               # fs (between q peaks)
+                angle    = np.degrees(np.arccos(np.clip(cosang, -1, 1)))  # unfiltered v
+            ))
 
     def _conclude(self):
         """Calculate the final results of the analysis"""
